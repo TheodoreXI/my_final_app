@@ -1,0 +1,264 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+enum Specialty {
+  CARDIOLOGIE
+  DERMATOLOGIE
+  PEDIATRIE
+  GYNECOLOGIE
+  DENTISTERIE
+  OPHTALMOLOGIE
+  ORL
+  NEUROLOGIE
+  PSYCHIATRIE
+  DIABETOLOGIE
+}
+
+enum Language {
+  FR
+  AR
+  DARIJA
+  AMAZIGH
+  EN
+  ES
+}
+
+enum ConsultationType {
+  IN_PERSON
+  TELECONSULT
+  BOTH
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  ATTENDED
+  NO_SHOW
+  CANCELLED
+}
+
+enum QuestionStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+enum PrescriptionStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  phone     String?
+  role      Role
+  clerkId   String   @unique
+  createdAt DateTime @default(now())
+
+  doctorProfile DoctorProfile?
+  patientAppointments Appointment[] @relation("PatientAppointments")
+  doctorAppointments  Appointment[] @relation("DoctorAppointments")
+  reviewsAsPatient    Review[]      @relation("PatientReviews")
+  reviewsAsDoctor     Review[]      @relation("DoctorReviews")
+  questions           Question[]
+  answers             Answer[]
+  prescriptions       Prescription[] @relation("PatientPrescriptions")
+  prescriptionsIssued Prescription[] @relation("DoctorPrescriptions")
+  notifications       Notification[]
+  medications         Medication[]
+}
+
+model DoctorProfile {
+  id                   String      @id @default(cuid())
+  userId               String      @unique
+  slug                 String      @unique
+  firstName            String
+  lastName             String
+  nameAr               String?
+  photo                String?
+  specialty            Specialty
+  subSpecialties       String[]
+  bio                  String
+  bioAr                String?
+  languages            Language[]
+  consultationFee      Int
+  teleconsultFee       Int
+  acceptsCNSS          Boolean     @default(false)
+  acceptsCNOPS         Boolean     @default(false)
+  mutuellesAccepted    String[]
+  address              String
+  city                 String
+  lat                  Float
+  lng                  Float
+  phone                String
+  isVerified           Boolean     @default(false)
+  isActive             Boolean     @default(true)
+  profileCompleteness  Int
+  createdAt            DateTime    @default(now())
+
+  user                 User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  availability         Availability[]
+}
+
+model Availability {
+  id                   String           @id @default(cuid())
+  doctorId             String
+  dayOfWeek            Int
+  startTime            String
+  endTime              String
+  slotDurationMinutes  Int
+  consultationType     ConsultationType
+
+  doctor               DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, dayOfWeek])
+}
+
+model Appointment {
+  id               String            @id @default(cuid())
+  patientId        String
+  doctorId         String
+  startsAt         DateTime
+  endsAt           DateTime
+  type             ConsultationType
+  status           AppointmentStatus @default(PENDING)
+  reason           String?
+  isManual         Boolean           @default(false)
+  reviewPromptSentAt DateTime?
+  createdAt        DateTime          @default(now())
+
+  patient          User              @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor           User              @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
+  review           Review?
+  prescription     Prescription?
+
+  @@index([doctorId, startsAt])
+  @@index([patientId, startsAt])
+}
+
+model Review {
+  id               String   @id @default(cuid())
+  appointmentId    String   @unique
+  patientId        String
+  doctorId         String
+  experienceAnswer String
+  rating           Int
+  isVerified       Boolean  @default(false)
+  isPublished      Boolean  @default(false)
+  isFlagged        Boolean  @default(false)
+  doctorReply      String?
+  createdAt        DateTime @default(now())
+
+  appointment      Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient          User        @relation("PatientReviews", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor           User        @relation("DoctorReviews", fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, createdAt])
+}
+
+model Question {
+  id          String        @id @default(cuid())
+  patientId   String?
+  body        String
+  specialty   Specialty?
+  viewCount   Int           @default(0)
+  status      QuestionStatus @default(OPEN)
+  createdAt   DateTime      @default(now())
+
+  patient     User?         @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  answers     Answer[]
+
+  @@index([status, createdAt])
+}
+
+model Answer {
+  id               String   @id @default(cuid())
+  questionId       String
+  doctorId         String
+  body             String
+  isPublished      Boolean  @default(true)
+  bookingClickCount Int     @default(0)
+  profileVisitCount Int     @default(0)
+  createdAt        DateTime @default(now())
+
+  question         Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  doctor           User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, createdAt])
+}
+
+model Prescription {
+  id           String            @id @default(cuid())
+  doctorId     String
+  appointmentId String            @unique
+  patientId    String
+  medications  Json
+  issuedAt     DateTime          @default(now())
+  qrCode       String?
+  status       PrescriptionStatus @default(PENDING_APPROVAL)
+  approvedAt   DateTime?
+  approvedBy   String?
+
+  doctor       User      @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
+  patient      User      @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
+  appointment  Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  medicationsList Medication[]
+
+  @@index([doctorId, issuedAt])
+}
+
+model Medication {
+  id             String   @id @default(cuid())
+  prescriptionId String
+  patientId      String
+  name           String
+  dosage         String
+  frequency      String
+  startDate      DateTime
+  endDate        DateTime
+  instructions   String
+
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  patient        User         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  reminders      MedicationReminder[]
+}
+
+model MedicationReminder {
+  id           String   @id @default(cuid())
+  medicationId String
+  reminderTime DateTime
+  isSent       Boolean  @default(false)
+  sentAt       DateTime?
+
+  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+
+  @@index([reminderTime, isSent])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
